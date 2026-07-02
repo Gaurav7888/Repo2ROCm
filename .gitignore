@@ -1,0 +1,15 @@
+.env
+runs/
+runs_*.log
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.DS_Store
+*.swp
+
