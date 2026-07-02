@@ -13,9 +13,10 @@ from typing import Any
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
+from . import amd as amd_tools
 from . import code as code_intel
 from . import paper as paper_io
-from .. import memory as mem
+from .. import amd_knowledge, memory as mem
 
 
 def _run_dir() -> Path:
@@ -226,6 +227,154 @@ async def recall_memory(args: dict[str, Any]) -> dict[str, Any]:
                             "scope": h.get("scope")} for h in hits], indent=2))
 
 
+# --------------------------------------------------------------------------- #
+# AMD / ROCm enablement (Track 2)
+# --------------------------------------------------------------------------- #
+@tool(
+    "recall_amd_knowledge",
+    "Return the curated AMD/ROCm porting rules (base-image choice, dependency pins to "
+    "drop, flash-attn Triton build, custom-kernel HIP guards, torch-integrity invariant). "
+    "Call this before porting a repo to AMD.",
+    {},
+)
+async def recall_amd_knowledge(args: dict[str, Any]) -> dict[str, Any]:
+    return _ok(amd_knowledge.amd_knowledge_text())
+
+
+@tool(
+    "discover_requirements",
+    "Read the cloned repo's dependency declarations (requirements/setup/pyproject/README) "
+    "to inform ROCm base-image selection. Returns torch/python hints + file contents.",
+    {},
+)
+async def discover_requirements(args: dict[str, Any]) -> dict[str, Any]:
+    root = _run_dir() / "repo"
+    if not root.exists():
+        return _err("Repo not cloned yet.")
+    out = amd_tools.discover_requirements(root)
+    out["candidate_base_images"] = amd_tools.ROCM_BASE_IMAGES
+    return _ok(json.dumps(out, indent=2))
+
+
+@tool(
+    "detect_cuda_kernels",
+    "Find custom CUDA kernel sources (*.cu) and their build scripts in the repo, so kernel "
+    "migration to HIP is grounded in real files.",
+    {},
+)
+async def detect_cuda_kernels(args: dict[str, Any]) -> dict[str, Any]:
+    root = _run_dir() / "repo"
+    if not root.exists():
+        return _err("Repo not cloned yet.")
+    return _ok(json.dumps(amd_tools.detect_cuda_kernels(root), indent=2))
+
+
+@tool(
+    "capture_torch_baseline",
+    "Run the torch probe in a base image (or built image) and record the ROCm torch / "
+    "torchvision / torchaudio versions + GPU visibility. Use on the chosen base image "
+    "BEFORE building, to get the integrity baseline.",
+    {"image": str},
+)
+async def capture_torch_baseline(args: dict[str, Any]) -> dict[str, Any]:
+    res = amd_tools.probe_torch(args["image"])
+    if not res.get("ok"):
+        return _err(f"torch probe failed: {res.get('error')}")
+    return _ok(json.dumps(res, indent=2))
+
+
+@tool(
+    "write_dockerfile",
+    "Write a Dockerfile into the run dir's amd_run/ build context (the exact file that "
+    "docker_build uses). The base image FROM line is validated and auto-repaired if a "
+    "garbled rocm/pytorch reference is detected; warnings are returned. Pass full content.",
+    {"content": str},
+)
+async def write_dockerfile(args: dict[str, Any]) -> dict[str, Any]:
+    check = amd_tools.validate_dockerfile(args["content"])
+    dest = _run_dir() / "amd_run" / "Dockerfile"
+    meta = amd_tools.write_text_artifact(dest, check["content"])
+    meta["warnings"] = check["warnings"]
+    if check["warnings"]:
+        meta["note"] = "Base-image FROM line was validated/repaired; review warnings."
+    return _ok(json.dumps(meta, indent=2))
+
+
+@tool(
+    "write_amd_file",
+    "Write an auxiliary file (patch, helper script) into the run dir's amd_run/ build "
+    "context so the Dockerfile can COPY it. Provide filename and content.",
+    {
+        "type": "object",
+        "properties": {"filename": {"type": "string"}, "content": {"type": "string"}},
+        "required": ["filename", "content"],
+    },
+)
+async def write_amd_file(args: dict[str, Any]) -> dict[str, Any]:
+    dest = _run_dir() / "amd_run" / args["filename"]
+    meta = amd_tools.write_text_artifact(dest, args["content"])
+    return _ok(json.dumps(meta))
+
+
+@tool(
+    "docker_build",
+    "Build the Docker image from the run dir's amd_run/ context. Returns exit code + the "
+    "tail of the build log (feed errors back and retry). EXECUTE MODE ONLY.",
+    {"tag": str},
+)
+async def docker_build(args: dict[str, Any]) -> dict[str, Any]:
+    ctx = _run_dir() / "amd_run"
+    if not (ctx / "Dockerfile").exists():
+        return _err("No Dockerfile in amd_run/. Call write_dockerfile first.")
+    res = amd_tools.docker_build(ctx, args["tag"])
+    return _ok(json.dumps(res, indent=2)) if res.get("ok") else _err(json.dumps(res, indent=2))
+
+
+@tool(
+    "docker_run",
+    "Run a bash command inside a built image with AMD GPU devices attached. Returns exit "
+    "code + output tail. Use for smoke tests and the reproduction command. EXECUTE MODE ONLY.",
+    {
+        "type": "object",
+        "properties": {
+            "tag": {"type": "string"},
+            "command": {"type": "string"},
+            "workdir": {"type": "string"},
+        },
+        "required": ["tag", "command"],
+    },
+)
+async def docker_run(args: dict[str, Any]) -> dict[str, Any]:
+    res = amd_tools.docker_run(args["tag"], args["command"], workdir=args.get("workdir"))
+    return _ok(json.dumps(res, indent=2))
+
+
+@tool(
+    "verify_rocm_integrity",
+    "THE GUARD: verify a built image kept the ROCm torch stack intact (torch/torchvision/"
+    "torchaudio still ROCm builds, unchanged vs baseline) and the AMD GPU is visible "
+    "(torch.cuda.is_available()). Pass the image tag and the baseline JSON from "
+    "capture_torch_baseline. EXECUTE MODE ONLY.",
+    {
+        "type": "object",
+        "properties": {
+            "image": {"type": "string"},
+            "baseline_json": {"type": "string", "description": "baseline probe JSON (optional)"},
+        },
+        "required": ["image"],
+    },
+)
+async def verify_rocm_integrity(args: dict[str, Any]) -> dict[str, Any]:
+    baseline = None
+    if args.get("baseline_json"):
+        try:
+            baseline = json.loads(args["baseline_json"])
+        except json.JSONDecodeError:
+            baseline = None
+    res = amd_tools.verify_rocm_integrity(args["image"], baseline=baseline)
+    return _ok(json.dumps(res, indent=2)) if res.get("verified") else _err(json.dumps(res, indent=2))
+
+
 def build_server():
     """Create the in-process MCP server with all r2r tools."""
     return create_sdk_mcp_server(
@@ -241,6 +390,15 @@ def build_server():
             save_report,
             remember,
             recall_memory,
+            recall_amd_knowledge,
+            discover_requirements,
+            detect_cuda_kernels,
+            capture_torch_baseline,
+            write_dockerfile,
+            write_amd_file,
+            docker_build,
+            docker_run,
+            verify_rocm_integrity,
         ],
     )
 
@@ -256,4 +414,19 @@ TOOL_NAMES = [
     "mcp__r2r__save_report",
     "mcp__r2r__remember",
     "mcp__r2r__recall_memory",
+]
+
+# Track-2 (AMD) tools. Split so the orchestrator can gate EXECUTE-only tools by mode.
+AMD_PLAN_TOOL_NAMES = [
+    "mcp__r2r__recall_amd_knowledge",
+    "mcp__r2r__discover_requirements",
+    "mcp__r2r__detect_cuda_kernels",
+    "mcp__r2r__write_dockerfile",
+    "mcp__r2r__write_amd_file",
+]
+AMD_EXEC_TOOL_NAMES = [
+    "mcp__r2r__capture_torch_baseline",
+    "mcp__r2r__docker_build",
+    "mcp__r2r__docker_run",
+    "mcp__r2r__verify_rocm_integrity",
 ]

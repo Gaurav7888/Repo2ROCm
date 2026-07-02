@@ -82,6 +82,50 @@ def render_markdown(report: dict[str, Any]) -> str:
             out.append(f"- {a}")
         out.append("")
 
+    # Output 4 — AMD environment
+    amd = report.get("output4_amd_environment")
+    if amd:
+        out.append("## Output 4 — AMD/ROCm Environment\n")
+        out.append(f"- **Base image:** {amd.get('base_image', '?')}")
+        if amd.get("base_image_rationale"):
+            out.append(f"  - {amd['base_image_rationale']}")
+        out.append(f"- **Build status:** {amd.get('build_status', 'not_attempted')}")
+        if amd.get("image_tag"):
+            out.append(f"- **Image:** `{amd['image_tag']}`")
+        ti = amd.get("torch_after_build") or amd.get("torch_baseline") or {}
+        if ti:
+            out.append(
+                f"- **Torch integrity:** torch={ti.get('torch')} "
+                f"vision={ti.get('torchvision')} audio={ti.get('torchaudio')} "
+                f"| GPU={ti.get('cuda_available')} | intact={ti.get('intact')}"
+            )
+        if amd.get("has_custom_kernel"):
+            out.append(f"- **Custom kernel:** yes — {amd.get('kernel_migration_note', '')}")
+        if amd.get("smoke_test_cmd"):
+            out.append(
+                f"- **Smoke test:** `{amd['smoke_test_cmd']}` "
+                f"(passed={amd.get('smoke_test_passed')})"
+            )
+        for p in amd.get("patches", []) or []:
+            out.append(f"  - patch `{p.get('path')}`: {p.get('reason')}")
+        for n in amd.get("amd_notes", []) or []:
+            out.append(f"  - note: {n}")
+        out.append("")
+
+    # Output 5 — Reproduction result
+    rr = report.get("output5_reproduction_result")
+    if rr:
+        out.append("## Output 5 — Reproduction Result (executed on AMD)\n")
+        out.append(f"- **Executed:** {rr.get('executed')}")
+        if rr.get("command_run"):
+            out.append(f"- **Command:** `{rr['command_run']}`")
+        out.append(f"- **Achieved:** {rr.get('achieved_metric', '?')}")
+        out.append(f"- **Paper target:** {rr.get('paper_target', '?')}")
+        out.append(f"- **Match:** {rr.get('match')}  (delta: {rr.get('delta', '?')})")
+        if rr.get("notes"):
+            out.append(f"- _{rr['notes']}_")
+        out.append("")
+
     # Gaps
     gaps = report.get("gaps_and_assumptions") or []
     out.append("## Gaps & Assumptions\n")

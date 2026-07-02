@@ -61,9 +61,20 @@ def reproduce_cmd(
     ),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress streamed agent text."),
     stream: bool = typer.Option(False, "--stream", help="Live token streaming of progress."),
+    amd: bool = typer.Option(
+        False, "--amd", help="Also make the repo run on AMD ROCm GPUs (Track 2)."
+    ),
+    execute: bool = typer.Option(
+        False, "--execute", help="With --amd: actually build the image and run the "
+        "reproduction on the GPU (default: plan + Dockerfile only)."
+    ),
 ):
     """Read the paper + code, choose an experiment, extract config, synthesize commands."""
     load_dotenv()
+
+    if execute and not amd:
+        console.print("[yellow]--execute requires --amd; enabling --amd.[/yellow]")
+        amd = True
 
     if run_dir is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -72,16 +83,30 @@ def reproduce_cmd(
     console.rule("[bold]Repo2Reproduce")
     console.print(f"[cyan]Paper:[/cyan] {paper_url}")
     console.print(f"[cyan]Code :[/cyan] {repo_url}")
-    console.print(f"[cyan]Run  :[/cyan] {run_dir}\n")
+    console.print(f"[cyan]Run  :[/cyan] {run_dir}")
+    if amd:
+        console.print(f"[cyan]Mode :[/cyan] AMD ROCm ({'execute' if execute else 'plan-only'})")
+    console.print("")
 
     def _on_text(text: str):
         if not quiet and text.strip():
             console.print(text, end="")
 
     result = asyncio.run(
-        reproduce(paper_url, repo_url, run_dir, target=target, on_text=_on_text, stream=stream)
+        reproduce(paper_url, repo_url, run_dir, target=target, on_text=_on_text,
+                  stream=stream, amd=amd, execute=execute)
     )
     _emit_result(result, run_dir)
+
+
+@app.command("seed-memory")
+def seed_memory_cmd():
+    """Seed the persistent memory with curated AMD/ROCm porting knowledge (idempotent)."""
+    load_dotenv()
+    from .amd_knowledge import seed_amd_memory
+
+    res = seed_amd_memory()
+    console.print(f"[green]AMD memory seeded:[/green] {res}")
 
 
 @app.command("resume")

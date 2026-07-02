@@ -35,12 +35,31 @@ _CODE_TOOLS = [
 _VERIFY_TOOLS = ["mcp__r2r__verify_quote_in_paper", "mcp__r2r__verify_flags"]
 # Persistent cross-run memory: recall past learnings, store new ones.
 _MEM_TOOLS = ["mcp__r2r__recall_memory", "mcp__r2r__remember"]
+# AMD Track-2 tool sets.
+_AMD_PLAN_TOOLS = [
+    "mcp__r2r__recall_amd_knowledge",
+    "mcp__r2r__discover_requirements",
+    "mcp__r2r__detect_cuda_kernels",
+    "mcp__r2r__write_dockerfile",
+    "mcp__r2r__write_amd_file",
+]
+_AMD_EXEC_TOOLS = [
+    "mcp__r2r__capture_torch_baseline",
+    "mcp__r2r__docker_build",
+    "mcp__r2r__docker_run",
+    "mcp__r2r__verify_rocm_integrity",
+]
 
 
-def build_agents() -> dict[str, AgentDefinition]:
+def build_agents(amd: bool = False, execute: bool = False) -> dict[str, AgentDefinition]:
+    """Build the subagent set.
+
+    ``amd`` adds the Track-2 (ROCm enablement) agents; ``execute`` grants those agents the
+    docker/verify tools that actually build and run (otherwise Track 2 is plan-only).
+    """
     reasoning, mapping = _models()
 
-    return {
+    agents = {
         "paper-analyst": AgentDefinition(
             description="Reads the ENTIRE parsed paper and emits a structured, "
             "evidence-grounded paper map (experiments, tables, hyperparameters).",
@@ -84,3 +103,57 @@ def build_agents() -> dict[str, AgentDefinition]:
             model=reasoning,
         ),
     }
+
+    if not amd:
+        return agents
+
+    # --- Track 2: AMD/ROCm enablement + convergence agents ---
+    amd_exec = _AMD_EXEC_TOOLS if execute else []
+    agents.update(
+        {
+            "base-image-selector": AgentDefinition(
+                description="Picks the ROCm PyTorch base image whose bundled torch/python "
+                "fit the repo, so no torch reinstall is needed.",
+                prompt=_prompt("base_image_selector.md"),
+                tools=["Read", "Grep", *_AMD_PLAN_TOOLS, *_MEM_TOOLS],
+                model=reasoning,
+            ),
+            "env-porter": AgentDefinition(
+                description="Rewrites repo dependencies for ROCm, dropping torch/vision/"
+                "audio/numpy/ninja pins so the ROCm stack is never clobbered.",
+                prompt=_prompt("env_porter.md"),
+                tools=["Read", "Grep", "Glob", *_AMD_PLAN_TOOLS, *_MEM_TOOLS],
+                model=mapping,
+            ),
+            "kernel-migrator": AgentDefinition(
+                description="Detects custom CUDA kernels and produces a HIP-aware build "
+                "patch so they compile on ROCm.",
+                prompt=_prompt("kernel_migrator.md"),
+                tools=["Read", "Grep", *_AMD_PLAN_TOOLS, *_MEM_TOOLS],
+                model=reasoning,
+            ),
+            "build-verifier": AgentDefinition(
+                description="Runs the build-verify loop: assembles the Dockerfile, builds, "
+                "enforces the torch-integrity + GPU guard, and smoke-tests until "
+                "ROCM_ENV_VERIFIED. Produces Output 4.",
+                prompt=_prompt("build_verifier.md"),
+                tools=["Read", "Grep", *_AMD_PLAN_TOOLS, *amd_exec, *_MEM_TOOLS],
+                model=reasoning,
+            ),
+            "reconciler": AgentDefinition(
+                description="Re-inspects the ported repo and updates the config/commands "
+                "(Output 2/3) if AMD porting changed flags or required env vars.",
+                prompt=_prompt("reconciler.md"),
+                tools=["Read", "Grep", *_CODE_TOOLS, *amd_exec],
+                model=reasoning,
+            ),
+            "executor": AgentDefinition(
+                description="Runs the reconciled reproduction command inside the verified "
+                "AMD image and captures the achieved metric (Output 5).",
+                prompt=_prompt("executor.md"),
+                tools=["Read", "Grep", *amd_exec, *_MEM_TOOLS],
+                model=reasoning,
+            ),
+        }
+    )
+    return agents

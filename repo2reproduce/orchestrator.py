@@ -24,7 +24,12 @@ from .agents import build_agents
 from .hooks import build_hooks
 from .provider import ensure_runtime_path, provider_env, reasoning_model
 from .schemas import final_report_json_schema
-from .tools.mcp_server import TOOL_NAMES, build_server
+from .tools.mcp_server import (
+    AMD_EXEC_TOOL_NAMES,
+    AMD_PLAN_TOOL_NAMES,
+    TOOL_NAMES,
+    build_server,
+)
 
 _PROMPTS = Path(__file__).parent / "prompts"
 
@@ -38,25 +43,35 @@ class RunResult:
     is_error: bool
 
 
-def _orchestrator_prompt() -> str:
-    return (_PROMPTS / "orchestrator.md").read_text(encoding="utf-8")
+def _orchestrator_prompt(amd: bool = False) -> str:
+    name = "orchestrator_amd.md" if amd else "orchestrator.md"
+    return (_PROMPTS / name).read_text(encoding="utf-8")
 
 
 def build_options(
     run_dir: Path,
     resume: Optional[str] = None,
     stream: bool = False,
+    amd: bool = False,
+    execute: bool = False,
 ) -> ClaudeAgentOptions:
     """Assemble ClaudeAgentOptions for one reproduction run.
 
     ``resume`` continues a prior session by id (skips re-doing finished work).
     ``stream`` enables partial-message token streaming for live progress.
+    ``amd`` adds Track-2 (ROCm enablement) agents/tools.
+    ``execute`` grants docker/verify tools + relaxes plan-only hooks so the run can build
+    and actually run the reproduction inside the container.
     """
     ensure_runtime_path()
     os.environ["R2R_RUN_DIR"] = str(run_dir)
 
     builtin = ["Read", "Grep", "Glob", "Bash", "WebFetch", "Agent", "Skill"]
     allowed = builtin + TOOL_NAMES
+    if amd:
+        allowed = allowed + AMD_PLAN_TOOL_NAMES
+        if execute:
+            allowed = allowed + AMD_EXEC_TOOL_NAMES
 
     max_budget = float(os.environ.get("R2R_MAX_BUDGET_USD", "5.0"))
     max_turns = int(os.environ.get("R2R_MAX_TURNS", "200"))
@@ -69,7 +84,7 @@ def build_options(
 
     # Persistent memory: prepend globally-applicable learnings from previous runs so
     # they are in context immediately (repo-scoped ones are pulled via recall_memory).
-    system_append = _orchestrator_prompt()
+    system_append = _orchestrator_prompt(amd=amd)
     learned = mem.format_for_prompt(scope="global")
     if learned:
         system_append = f"{system_append}\n\n{learned}"
@@ -86,8 +101,8 @@ def build_options(
         skills="all",  # discover the /reproduce skill (adds the Skill tool)
         mcp_servers={"r2r": build_server()},
         allowed_tools=allowed,
-        agents=build_agents(),
-        hooks=build_hooks(),
+        agents=build_agents(amd=amd, execute=execute),
+        hooks=build_hooks(execute=execute),
         permission_mode="acceptEdits",
         max_turns=max_turns,
         max_budget_usd=max_budget,
@@ -119,10 +134,12 @@ async def _run_session(
     run_dir: Path,
     resume: Optional[str] = None,
     stream: bool = False,
+    amd: bool = False,
+    execute: bool = False,
     on_text=None,
 ) -> RunResult:
     """Drive one ClaudeSDKClient session, capturing the report, cost, and session id."""
-    options = build_options(run_dir, resume=resume, stream=stream)
+    options = build_options(run_dir, resume=resume, stream=stream, amd=amd, execute=execute)
 
     report: Optional[dict[str, Any]] = None
     raw_text: Optional[str] = None
@@ -170,8 +187,13 @@ async def reproduce(
     target: Optional[str] = None,
     on_text=None,
     stream: bool = False,
+    amd: bool = False,
+    execute: bool = False,
 ) -> RunResult:
-    """Run the full pipeline. ``on_text`` is an optional callback(str) for streaming."""
+    """Run the full pipeline. ``on_text`` is an optional callback(str) for streaming.
+
+    ``amd`` enables the ROCm-enablement track; ``execute`` lets it build and run on AMD.
+    """
     run_dir.mkdir(parents=True, exist_ok=True)
 
     # CLAUDE.md must be visible from cwd; copy the project rules into the run dir.
@@ -179,14 +201,27 @@ async def reproduce(
     if project_claude.exists():
         (run_dir / "CLAUDE.md").write_text(project_claude.read_text(encoding="utf-8"), "utf-8")
 
-    task = (
-        f"Reproduce one result from this paper using its code.\n"
-        f"PAPER_URL: {paper_url}\n"
-        f"REPO_URL: {repo_url}\n"
-        f"TARGET_EXPERIMENT: {target or '(choose the single most reproducible one)'}\n"
-        f"Follow the orchestrator pipeline and end with the final JSON report."
+    if amd:
+        task = (
+            f"Make this repo run on AMD ROCm GPUs and reproduce one paper result on it.\n"
+            f"PAPER_URL: {paper_url}\n"
+            f"REPO_URL: {repo_url}\n"
+            f"TARGET_EXPERIMENT: {target or '(choose the single most reproducible one)'}\n"
+            f"EXECUTE_MODE: {execute} (if false, produce the AMD env plan + Dockerfile but "
+            f"do not build/run).\n"
+            f"Run Track 1 and Track 2 in parallel, then converge. End with the final JSON."
+        )
+    else:
+        task = (
+            f"Reproduce one result from this paper using its code.\n"
+            f"PAPER_URL: {paper_url}\n"
+            f"REPO_URL: {repo_url}\n"
+            f"TARGET_EXPERIMENT: {target or '(choose the single most reproducible one)'}\n"
+            f"Follow the orchestrator pipeline and end with the final JSON report."
+        )
+    return await _run_session(
+        task, run_dir, stream=stream, amd=amd, execute=execute, on_text=on_text
     )
-    return await _run_session(task, run_dir, stream=stream, on_text=on_text)
 
 
 async def resume_run(

@@ -94,6 +94,56 @@ class ReplicationPlan(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Output 4: AMD/ROCm environment (Track 2)
+# --------------------------------------------------------------------------- #
+class AmdPatch(BaseModel):
+    path: str = Field(..., description="Repo-relative file the patch targets.")
+    reason: str = Field(..., description="Why this change is needed for ROCm.")
+    diff_or_note: Optional[str] = Field(None, description="The change (diff or summary).")
+
+
+class TorchIntegrity(BaseModel):
+    torch: Optional[str] = None
+    torchvision: Optional[str] = None
+    torchaudio: Optional[str] = None
+    hip: Optional[str] = None
+    cuda_available: Optional[bool] = None
+    device: Optional[str] = None
+    intact: bool = Field(False, description="True if ROCm stack unchanged + GPU visible.")
+
+
+class AmdEnvironment(BaseModel):
+    base_image: Optional[str] = None
+    base_image_rationale: Optional[str] = None
+    dockerfile_path: Optional[str] = None
+    patches: list[AmdPatch] = Field(default_factory=list)
+    has_custom_kernel: bool = False
+    kernel_migration_note: Optional[str] = None
+    torch_baseline: Optional[TorchIntegrity] = None
+    torch_after_build: Optional[TorchIntegrity] = None
+    build_status: Literal["verified", "build_failed", "integrity_failed", "not_attempted"] = (
+        "not_attempted"
+    )
+    smoke_test_cmd: Optional[str] = None
+    smoke_test_passed: Optional[bool] = None
+    image_tag: Optional[str] = None
+    amd_notes: list[str] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- #
+# Output 5: reproduction result (Track D/E)
+# --------------------------------------------------------------------------- #
+class ReproductionResult(BaseModel):
+    executed: bool = False
+    command_run: Optional[str] = None
+    achieved_metric: Optional[str] = None
+    paper_target: Optional[str] = None
+    match: Optional[bool] = None
+    delta: Optional[str] = None
+    notes: Optional[str] = None
+
+
+# --------------------------------------------------------------------------- #
 # Final report
 # --------------------------------------------------------------------------- #
 class FinalReport(BaseModel):
@@ -103,6 +153,8 @@ class FinalReport(BaseModel):
     output1_experiment_selection: ExperimentSelection
     output2_configuration: Configuration
     output3_replication_plan: ReplicationPlan
+    output4_amd_environment: Optional[AmdEnvironment] = None
+    output5_reproduction_result: Optional[ReproductionResult] = None
     gaps_and_assumptions: list[str] = Field(default_factory=list)
     confidence: Literal["high", "medium", "low"] = "medium"
     confidence_rationale: Optional[str] = None

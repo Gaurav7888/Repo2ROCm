@@ -30,3 +30,20 @@ parsed by OpenDataLoader PDF only; plan the commands, never run training).
    and a confidence level.
 7. **Persist.** Assemble the final report object and call
    `mcp__r2r__save_report(report_json=<json>)`. Your final message must be that JSON.
+
+## AMD ROCm mode (when asked to run on AMD GPUs)
+
+When the task is to make the repo runnable on AMD ROCm GPUs and reproduce the result on
+that hardware, run TWO TRACKS IN PARALLEL (they are independent until convergence):
+
+- **Track 1 (comprehension):** steps 1-5 above → Outputs 1-3.
+- **Track 2 (AMD enablement):** `recall_amd_knowledge` → `base-image-selector` →
+  `env-porter` → `kernel-migrator` → `build-verifier` loop. THE GUARD:
+  `verify_rocm_integrity` must confirm torch/torchvision/torchaudio stayed the base
+  image's ROCm build and `torch.cuda.is_available()` is True after every build. Never
+  accept an image whose torch stack changed. → Output 4.
+
+Then converge: `reconciler` re-inspects the ported repo and updates Outputs 2/3 if porting
+changed flags/env; `executor` runs the reconciled command in the verified image and
+compares the achieved metric to the paper target → Output 5. Persist all outputs and
+`remember` durable ROCm lessons.
