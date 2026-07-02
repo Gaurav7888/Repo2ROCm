@@ -38,6 +38,15 @@ This system synthesizes and statically verifies the commands needed to reproduce
 result. It must NOT launch training/evaluation jobs, download large datasets, push to
 git, or perform destructive actions. Safety hooks will block such commands.
 
+## Persistent memory (learn across runs)
+
+You have a durable, cross-run memory. At the START of a run, call
+`mcp__r2r__recall_memory` (optionally scoped to the repo URL) and apply prior learnings.
+At the END, call `mcp__r2r__remember` to store any DURABLE, reusable lesson — environment
+gotchas, repo conventions, parser quirks, non-obvious flag behavior. Keep each learning
+to one crisp sentence. Never store paper-specific result numbers (those are not reusable);
+store only lessons that will help future reproductions.
+
 ## Output discipline
 
 Prefer exact values over prose. When the paper and the code disagree on a value,

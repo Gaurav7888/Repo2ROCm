@@ -19,6 +19,7 @@ from claude_agent_sdk import (
     TextBlock,
 )
 
+from . import memory as mem
 from .agents import build_agents
 from .hooks import build_hooks
 from .provider import ensure_runtime_path, provider_env, reasoning_model
@@ -66,11 +67,18 @@ def build_options(
         run_env["R2R_JAVA_HOME"] = os.environ["R2R_JAVA_HOME"]
     run_env.update(provider_env())
 
+    # Persistent memory: prepend globally-applicable learnings from previous runs so
+    # they are in context immediately (repo-scoped ones are pulled via recall_memory).
+    system_append = _orchestrator_prompt()
+    learned = mem.format_for_prompt(scope="global")
+    if learned:
+        system_append = f"{system_append}\n\n{learned}"
+
     return ClaudeAgentOptions(
         system_prompt={
             "type": "preset",
             "preset": "claude_code",
-            "append": _orchestrator_prompt(),
+            "append": system_append,
         },
         cwd=str(run_dir),
         add_dirs=[str(run_dir)],

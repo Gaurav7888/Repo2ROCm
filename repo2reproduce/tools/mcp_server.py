@@ -15,6 +15,7 @@ from claude_agent_sdk import create_sdk_mcp_server, tool
 
 from . import code as code_intel
 from . import paper as paper_io
+from .. import memory as mem
 
 
 def _run_dir() -> Path:
@@ -169,6 +170,62 @@ async def save_report(args: dict[str, Any]) -> dict[str, Any]:
     return _ok(f"Saved report to {run / 'report.json'}")
 
 
+# --------------------------------------------------------------------------- #
+# Persistent cross-run memory
+# --------------------------------------------------------------------------- #
+@tool(
+    "remember",
+    "Store a DURABLE learning that should help future reproduction runs (persists "
+    "across runs and papers). Use for reusable, non-obvious facts: environment gotchas, "
+    "repo conventions, parser quirks, dataset/version fixes. Keep it one crisp sentence. "
+    "Optionally set tags and a scope ('global' = always applies, or a repo URL to scope "
+    "it to that project).",
+    {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "The learning, one crisp sentence."},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "scope": {"type": "string", "description": "'global' or a repo URL."},
+        },
+        "required": ["text"],
+    },
+)
+async def remember(args: dict[str, Any]) -> dict[str, Any]:
+    res = mem.add_memory(
+        text=args["text"],
+        tags=args.get("tags"),
+        scope=args.get("scope", "global"),
+        source_run=str(_run_dir()),
+    )
+    return _ok(json.dumps(res))
+
+
+@tool(
+    "recall_memory",
+    "Recall durable learnings from previous runs. Call this EARLY so you can apply past "
+    "lessons. Optionally filter by a query substring, tags, or scope (a repo URL; global "
+    "learnings are always included).",
+    {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string"},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "scope": {"type": "string", "description": "repo URL to include its scoped learnings"},
+        },
+    },
+)
+async def recall_memory(args: dict[str, Any]) -> dict[str, Any]:
+    hits = mem.recall(
+        query=args.get("query"),
+        tags=args.get("tags"),
+        scope=args.get("scope"),
+    )
+    if not hits:
+        return _ok("(no learnings stored yet)")
+    return _ok(json.dumps([{"text": h["text"], "tags": h.get("tags", []),
+                            "scope": h.get("scope")} for h in hits], indent=2))
+
+
 def build_server():
     """Create the in-process MCP server with all r2r tools."""
     return create_sdk_mcp_server(
@@ -182,6 +239,8 @@ def build_server():
             extract_argparse,
             verify_flags,
             save_report,
+            remember,
+            recall_memory,
         ],
     )
 
@@ -195,4 +254,6 @@ TOOL_NAMES = [
     "mcp__r2r__extract_argparse",
     "mcp__r2r__verify_flags",
     "mcp__r2r__save_report",
+    "mcp__r2r__remember",
+    "mcp__r2r__recall_memory",
 ]

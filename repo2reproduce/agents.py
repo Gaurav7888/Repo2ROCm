@@ -33,6 +33,8 @@ _CODE_TOOLS = [
     "mcp__r2r__verify_flags",
 ]
 _VERIFY_TOOLS = ["mcp__r2r__verify_quote_in_paper", "mcp__r2r__verify_flags"]
+# Persistent cross-run memory: recall past learnings, store new ones.
+_MEM_TOOLS = ["mcp__r2r__recall_memory", "mcp__r2r__remember"]
 
 
 def build_agents() -> dict[str, AgentDefinition]:
@@ -50,7 +52,7 @@ def build_agents() -> dict[str, AgentDefinition]:
             description="Maps the cloned repo: entry points, CLI flags, configs, data "
             "prep, environment, and README commands. Cites real file paths.",
             prompt=_prompt("code_cartographer.md"),
-            tools=["Read", "Grep", "Glob", "Bash", *_CODE_TOOLS],
+            tools=["Read", "Grep", "Glob", "Bash", *_CODE_TOOLS, *_MEM_TOOLS],
             model=mapping,
         ),
         "experiment-selector": AgentDefinition(
@@ -78,7 +80,7 @@ def build_agents() -> dict[str, AgentDefinition]:
             description="Anti-hallucination gate: verifies every quote and flag, and "
             "compiles the final gaps/assumptions and confidence.",
             prompt=_prompt("verifier.md"),
-            tools=["Read", "Grep", *_VERIFY_TOOLS],
+            tools=["Read", "Grep", *_VERIFY_TOOLS, *_MEM_TOOLS],
             model=reasoning,
         ),
     }
