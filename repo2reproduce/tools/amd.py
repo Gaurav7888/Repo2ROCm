@@ -16,6 +16,7 @@ run is in --execute mode (see hooks.py / cli.py).
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -143,7 +144,12 @@ def docker_run(
     env: Optional[dict[str, str]] = None,
     workdir: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Run a command in the image (with AMD GPU devices by default)."""
+    """Run a command in the image (with AMD GPU devices by default).
+
+    Forwards the host's GPU-pinning env (``HIP_VISIBLE_DEVICES`` /
+    ``ROCR_VISIBLE_DEVICES``) into the container so a scheduler can pin each run to a
+    single GPU without any change to the agent's command.
+    """
     if not docker_available():
         return {"ok": False, "error": "docker not found on host"}
     args = ["docker", "run", "--rm"]
@@ -151,7 +157,11 @@ def docker_run(
         args += ROCM_DOCKER_DEVICE_ARGS
     if workdir:
         args += ["-w", workdir]
-    for k, v in (env or {}).items():
+    merged_env = dict(env or {})
+    for pin in ("HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES"):
+        if pin in os.environ and pin not in merged_env:
+            merged_env[pin] = os.environ[pin]
+    for k, v in merged_env.items():
         args += ["-e", f"{k}={v}"]
     args += [tag, "bash", "-lc", command]
     proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)

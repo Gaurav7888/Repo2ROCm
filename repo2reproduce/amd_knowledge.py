@@ -65,6 +65,11 @@ AMD_RULES: list[str] = [
     "not by assuming the Dockerfile succeeded.",
     "Emit a MINIMAL Dockerfile (base -> clone -> deterministic patch -> deps -> kernel "
     "build -> optional flash-attn), not an exploratory apply-then-revert sequence.",
+    "EXECUTION: each docker_run is a fresh --rm container. NEVER background training "
+    "(&/nohup/run_in_background) in one docker_run and poll in another - the first "
+    "container exits and kills training, and polls run in empty new containers forever. "
+    "Run train+eval SYNCHRONOUSLY in ONE foreground docker_run with a large timeout; "
+    "reduce epochs/samples so it fits one call.",
 ]
 
 

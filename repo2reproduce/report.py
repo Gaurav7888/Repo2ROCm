@@ -126,6 +126,28 @@ def render_markdown(report: dict[str, Any]) -> str:
             out.append(f"- _{rr['notes']}_")
         out.append("")
 
+        # Exec-Score metrics (AutoReproduce/ReproduceBench-compatible), computed here.
+        try:
+            from .metrics import metric_from_report
+
+            m = metric_from_report(report, report.get("repo_url", "run"))
+            out.append("### Exec-Score metrics (ReproduceBench-compatible)\n")
+            out.append(f"- **Exec Rate:** {'1.00 (executed)' if m.executed else '0.00 (not executed)'}")
+            gap_pct = m.gap * 100
+            out.append(
+                f"- **Performance Gap (\u2193):** {gap_pct:.2f}%"
+                + (
+                    f"  (P_ref={m.ref_value:g}, P_agent={m.agent_value:g})"
+                    if m.executed and m.agent_value is not None and m.ref_value is not None
+                    else ""
+                )
+            )
+            if m.note:
+                out.append(f"  - _{m.note}_")
+            out.append("")
+        except Exception:
+            pass
+
     # Gaps
     gaps = report.get("gaps_and_assumptions") or []
     out.append("## Gaps & Assumptions\n")

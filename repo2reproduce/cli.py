@@ -99,6 +99,77 @@ def reproduce_cmd(
     _emit_result(result, run_dir)
 
 
+@app.command("metrics")
+def metrics_cmd(
+    runs_dir: Path = typer.Argument(
+        Path("runs"), help="Directory holding run subdirs, each with a report.json."
+    ),
+    references: Optional[Path] = typer.Option(
+        None,
+        "--references",
+        "-r",
+        help="JSON file mapping run-dir name -> reference metric (P_ref), to pin the "
+        "benchmark baseline instead of parsing each report's paper_target.",
+    ),
+    json_out: Optional[Path] = typer.Option(
+        None, "--json-out", help="Also write the full metrics breakdown to this JSON file."
+    ),
+):
+    """Compute Exec Rate and Performance Gap (↓) over a set of runs."""
+    from .metrics import evaluate_runs
+
+    if not runs_dir.is_dir():
+        console.print(f"[red]Runs dir not found: {runs_dir}[/red]")
+        raise typer.Exit(code=1)
+
+    refs: dict[str, float] = {}
+    if references is not None:
+        try:
+            refs = {k: float(v) for k, v in json.loads(references.read_text("utf-8")).items()}
+        except (OSError, json.JSONDecodeError, ValueError) as e:
+            console.print(f"[red]Could not read references file {references}: {e}[/red]")
+            raise typer.Exit(code=1)
+
+    summary = evaluate_runs(runs_dir, references=refs)
+    if summary.n == 0:
+        console.print(f"[yellow]No */report.json found under {runs_dir}.[/yellow]")
+        raise typer.Exit(code=1)
+
+    from rich.table import Table
+
+    table = Table(title=f"Reproduction metrics — {runs_dir}")
+    table.add_column("run", style="cyan", no_wrap=True)
+    table.add_column("executed", justify="center")
+    table.add_column("P_ref", justify="right")
+    table.add_column("P_agent", justify="right")
+    table.add_column("gap ↓", justify="right")
+    table.add_column("note", style="dim")
+    for r in summary.runs:
+        table.add_row(
+            r.name,
+            "[green]yes[/green]" if r.executed else "[red]no[/red]",
+            "-" if r.ref_value is None else f"{r.ref_value:g}",
+            "-" if r.agent_value is None else f"{r.agent_value:g}",
+            f"{r.gap:.4f}",
+            r.note or "",
+        )
+    console.print(table)
+
+    console.rule("[bold]Summary")
+    console.print(f"[bold]Runs           :[/bold] {summary.n}")
+    console.print(f"[bold]Executed       :[/bold] {summary.n_executed}")
+    console.print(f"[bold]Exec Rate      :[/bold] {summary.exec_rate * 100:.2f}%")
+    console.print(f"[bold]Perf Gap (↓)   :[/bold] {summary.perf_gap * 100:.2f}%  (all runs)")
+    console.print(
+        f"[bold]Perf Gap (exec):[/bold] {summary.perf_gap_executed_only * 100:.2f}%  "
+        f"(executed only)"
+    )
+
+    if json_out is not None:
+        json_out.write_text(json.dumps(summary.to_dict(), indent=2), "utf-8")
+        console.print(f"[green]Metrics JSON written to:[/green] {json_out}")
+
+
 @app.command("seed-memory")
 def seed_memory_cmd():
     """Seed the persistent memory with curated AMD/ROCm porting knowledge (idempotent)."""
