@@ -19,7 +19,7 @@ from claude_agent_sdk import (
     TextBlock,
 )
 
-from . import memory as mem
+from . import config, memory as mem
 from .agents import build_agents
 from .hooks import build_hooks
 from .provider import ensure_runtime_path, provider_env, reasoning_model
@@ -73,8 +73,8 @@ def build_options(
         if execute:
             allowed = allowed + AMD_EXEC_TOOL_NAMES
 
-    max_budget = float(os.environ.get("R2R_MAX_BUDGET_USD", "5.0"))
-    max_turns = int(os.environ.get("R2R_MAX_TURNS", "200"))
+    max_budget = config.max_budget_usd()
+    max_turns = config.max_turns()
 
     # Provider (AMD gateway by default) -> base URL + custom auth headers for the CLI.
     run_env = {"R2R_RUN_DIR": str(run_dir)}
