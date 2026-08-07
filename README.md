@@ -290,7 +290,7 @@ The LLM client supports two backends:
 
 | Backend | Endpoint | Auth | Used when |
 |---------|----------|------|-----------|
-| **AMD API Gateway** | `https://redacted.internal.invalid/claude3/{model}/chat/completions` | `Ocp-Apim-Subscription-Key` header | Model name contains "claude" |
+| **AMD API Gateway** | `${AMD_LLM_BASE_URL}/{model}/chat/completions` (base URL from the `AMD_LLM_BASE_URL` env var) | `Ocp-Apim-Subscription-Key` header | Model name contains "claude" |
 | **OpenAI** | Standard OpenAI API | `OPENAI_API_KEY` env var | All other models |
 
 
