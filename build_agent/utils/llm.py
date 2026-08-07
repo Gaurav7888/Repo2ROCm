@@ -40,6 +40,17 @@ def _get_api_key():
     )
 
 
+def _get_base_url():
+    """Resolve the AMD LLM gateway base URL from the environment (required)."""
+    base_url = os.environ.get("AMD_LLM_BASE_URL")
+    if base_url:
+        return base_url.rstrip("/")
+    raise ValueError(
+        "No AMD LLM base URL found. Set the AMD_LLM_BASE_URL environment "
+        "variable (e.g. AMD_LLM_BASE_URL=https://<your-gateway>/claude3)."
+    )
+
+
 def _call_openai(model, messages, temperature, n, max_tokens):
     """Call OpenAI-compatible API (GPT models)."""
     import openai
@@ -64,7 +75,7 @@ def _call_openai(model, messages, temperature, n, max_tokens):
 def _call_amd_claude(model, messages, temperature, max_tokens):
     """Call Claude via AMD's internal LLM API Gateway."""
     api_key = _get_api_key()
-    server = "https://redacted.internal.invalid/claude3"
+    server = _get_base_url()
     headers = {
         "Ocp-Apim-Subscription-Key": api_key,
     }
