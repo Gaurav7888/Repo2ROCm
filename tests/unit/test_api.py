@@ -224,7 +224,7 @@ def _amd_handler(payload_capture: dict, response_body: dict):
 async def test_amd_gateway_request_shape_and_openai_response():
     """End-to-end: AMDGatewayClient builds an OpenAI-shape POST, parses OpenAI response."""
     captured: dict = {}
-    client = AMDGatewayClient(model="GPT-oss-20B", api_key="fake-amd-key", user="testuser")
+    client = AMDGatewayClient(model="GPT-oss-20B", api_key="fake-amd-key", user="testuser", base_url="https://gw.example/OnPrem")
     client._client = httpx.AsyncClient(
         transport=httpx.MockTransport(_amd_handler(captured, _OPENAI_RESPONSE_WITH_TOOL_CALL))
     )
@@ -293,7 +293,7 @@ async def test_amd_gateway_claude3_endpoint_uses_anthropic_protocol():
         model="claude-sonnet-4",
         api_key="fake",
         user="u",
-        base_url="https://redacted.internal.invalid/claude3",
+        base_url="https://gw.example/claude3",
     )
     assert client.protocol == "anthropic"
     client._client = httpx.AsyncClient(
@@ -343,7 +343,7 @@ async def test_amd_gateway_claude3_endpoint_uses_anthropic_protocol():
 async def test_amd_gateway_accepts_anthropic_shape_response():
     """Some gateway models return Anthropic-style {content:[{type:...}]}."""
     captured: dict = {}
-    client = AMDGatewayClient(model="claude-sonnet-4", api_key="fake", user="u")
+    client = AMDGatewayClient(model="claude-sonnet-4", api_key="fake", user="u", base_url="https://gw.example/OnPrem")
     client._client = httpx.AsyncClient(
         transport=httpx.MockTransport(_amd_handler(captured, _ANTHROPIC_SHAPED_RESPONSE))
     )
@@ -373,7 +373,7 @@ async def test_amd_gateway_404_yields_chunkerror():
     def h(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, text='{"error":"Resource Not Found"}')
 
-    client = AMDGatewayClient(model="bad-model", api_key="fake", user="u")
+    client = AMDGatewayClient(model="bad-model", api_key="fake", user="u", base_url="https://gw.example/OnPrem")
     client._client = httpx.AsyncClient(transport=httpx.MockTransport(h))
     try:
         chunks = await _collect(
@@ -485,7 +485,7 @@ async def test_amd_gateway_strips_harmony_tokens_from_response_text():
         "usage": {"prompt_tokens": 5, "completion_tokens": 3},
     }
     captured: dict = {}
-    client = AMDGatewayClient(model="gpt-oss-20b", api_key="k", user="u")
+    client = AMDGatewayClient(model="gpt-oss-20b", api_key="k", user="u", base_url="https://gw.example/OnPrem")
     client._client = httpx.AsyncClient(
         transport=httpx.MockTransport(_amd_handler(captured, poisoned))
     )
@@ -556,7 +556,7 @@ async def test_amd_gateway_sanitizes_tool_name_in_response():
         "usage": {"prompt_tokens": 10, "completion_tokens": 5},
     }
     captured: dict = {}
-    client = AMDGatewayClient(model="gpt-oss-20b", api_key="k", user="u")
+    client = AMDGatewayClient(model="gpt-oss-20b", api_key="k", user="u", base_url="https://gw.example/OnPrem")
     client._client = httpx.AsyncClient(
         transport=httpx.MockTransport(_amd_handler(captured, bad))
     )

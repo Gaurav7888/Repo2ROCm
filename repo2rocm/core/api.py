@@ -352,7 +352,7 @@ class AMDGatewayClient:
     Reference invocation (the AMD-supplied example):
 
         openai.OpenAI(
-            base_url="https://redacted.internal.invalid/OnPrem",
+            base_url="https://<amd-gateway-host>/OnPrem",
             api_key="dummy",
             default_headers={
                 "Ocp-Apim-Subscription-Key": "<key>",
@@ -374,7 +374,7 @@ class AMDGatewayClient:
 
     model: str
     api_key: str = ""
-    base_url: str = "https://redacted.internal.invalid/OnPrem"
+    base_url: str = ""
     user: str = ""  # the AMD gateway requires a `user` header
     timeout: float = 600.0
     name: str = "amd_gateway"

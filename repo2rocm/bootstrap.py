@@ -47,13 +47,18 @@ class Bootstrap:
             # Pick the right gateway endpoint based on the model name:
             #   Claude models live at /claude3 (model-in-path, Anthropic shape)
             #   GPT-oss / Llama / Qwen / DeepSeek live at /OnPrem (model-in-body, OpenAI shape)
-            base_url = s.amd_gateway_base_url
-            if not base_url:
-                base_url = (
-                    "https://redacted.internal.invalid/claude3"
-                    if "claude" in m.lower()
-                    else "https://redacted.internal.invalid/OnPrem"
+            base = s.amd_gateway_base_url
+            if not base:
+                raise ValueError(
+                    "AMD gateway base URL is not set. Set the "
+                    "REPO2ROCM_AMD_GATEWAY_BASE_URL environment variable "
+                    "(amd_gateway_base_url) to your gateway's base URL."
                 )
+            base = base.rstrip("/")
+            if base.endswith("/claude3") or base.endswith("/OnPrem"):
+                base_url = base
+            else:
+                base_url = f"{base}/claude3" if "claude" in m.lower() else f"{base}/OnPrem"
             return AMDGatewayClient(model=m, api_key=s.llm_api_key(), base_url=base_url)
         return AnthropicClient(model=m, api_key=s.llm_api_key())
 

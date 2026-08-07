@@ -25,8 +25,10 @@ class Settings(BaseSettings):
     amd_gateway_base_url: str = Field(
         "",
         description=(
-            "Override AMD gateway URL. Defaults: /claude3 for Claude models, "
-            "/OnPrem for everything else (auto-routed by model name)."
+            "AMD gateway base URL (required for the amd_gateway provider; no "
+            "default host is baked in). The model-name router appends /claude3 "
+            "for Claude models and /OnPrem for everything else, unless the URL "
+            "already ends with one of those paths."
         ),
     )
 
